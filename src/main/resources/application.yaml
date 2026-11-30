@@ -1,3 +1,11 @@
+server:
+  port: 9000
+
 spring:
   application:
     name: agentgate-auth-server
+
+agentgate:
+  demo:
+    admin-password: ${AGENTGATE_ADMIN_PASSWORD:changeme-admin}
+    approver-password: ${AGENTGATE_APPROVER_PASSWORD:changeme-approver}
