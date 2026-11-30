@@ -208,7 +208,80 @@ class AgentGateAuthServerTests {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.decidedBy").value("approver"))
+                .andExpect(jsonPath("$.decidedAt").isNotEmpty());
+    }
+
+    @Test
+    void approverCanRejectPendingRequest() throws Exception {
+        AgentCreatedResponse agent = registerAgent("reject-agent", List.of("tools.read"));
+        JsonNode created = createApproval(agent.id());
+
+        mockMvc.perform(post("/api/approvals/{id}/decision", created.get("id").asText())
+                        .with(user("approver").roles("APPROVER"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"REJECTED"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.decidedBy").value("approver"));
+    }
+
+    @Test
+    void authenticatedCallerCanReadApprovalStatus() throws Exception {
+        AgentCreatedResponse agent = registerAgent("read-approval-agent", List.of("tools.read"));
+        JsonNode created = createApproval(agent.id());
+
+        mockMvc.perform(get("/api/approvals/{id}", created.get("id").asText())
+                        .with(user("approver").roles("APPROVER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(created.get("id").asText()))
+                .andExpect(jsonPath("$.agentId").value(agent.id().toString()))
+                .andExpect(jsonPath("$.action").value("calendar.event.delete"))
+                .andExpect(jsonPath("$.resourceId").value("event-123"))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
+    void unauthenticatedCallerCannotCreateApproval() throws Exception {
+        mockMvc.perform(post("/api/approvals")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "agentId", UUID.randomUUID(),
+                                "action", "calendar.event.delete",
+                                "resourceId", "event-123"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void approvalForUnknownAgentIsNotFound() throws Exception {
+        mockMvc.perform(post("/api/approvals")
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "agentId", UUID.randomUUID(),
+                                "action", "calendar.event.delete",
+                                "resourceId", "event-123"))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pendingIsNotAValidDecision() throws Exception {
+        AgentCreatedResponse agent = registerAgent("invalid-decision-agent", List.of("tools.read"));
+        JsonNode created = createApproval(agent.id());
+
+        mockMvc.perform(post("/api/approvals/{id}/decision", created.get("id").asText())
+                        .with(user("approver").roles("APPROVER"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"PENDING"}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

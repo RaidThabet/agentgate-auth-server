@@ -9,6 +9,8 @@ This is a demo. It is not a production identity platform.
 - Java 25 (the version this project was generated with)
 - Maven Wrapper (`./mvnw`)
 
+Version note: the implementation plan targeted Spring Boot 3.5.x / Java 21 / Spring Authorization Server 1.5.x. This project was generated on **Spring Boot 4.2.0 / Java 25**, which brings **Spring Authorization Server 7.2.0** from the Boot BOM. The plan's scope is implemented against that newer SAS API; versions are managed by the Boot parent.
+
 ## Run
 
 ```bash
@@ -34,6 +36,12 @@ export AGENTGATE_APPROVER_PASSWORD='your-approver-password'
 
 These are in-memory users. They reset when the process restarts. Do not reuse them outside this prototype.
 
+## Human login and OIDC
+
+Humans log in with Spring Security form login at `/login` using the accounts above. OIDC discovery is enabled at `http://localhost:9000/.well-known/openid-configuration`.
+
+No OIDC client is pre-registered: the plan makes a test Authorization Code + PKCE client conditional on an existing dashboard, and this repository has none. Human login and approval are demonstrated with the session flow below.
+
 ## Limitations (intentional)
 
 - Registered agents, users, authorizations, approvals, and the RSA signing key live **in memory**.
@@ -44,12 +52,25 @@ These are in-memory users. They reset when the process restarts. Do not reuse th
 
 ## Register an agent (admin)
 
-Log in as `admin` (form login at `/login`) and send a CSRF-protected request, or use a test/session client. Example after an authenticated admin session:
+The admin API uses session authentication and keeps CSRF protection enabled. Log in with form login first, then send the CSRF token in the `X-CSRF-TOKEN` header (the default Spring Security header name; it is **not** `X-XSRF-TOKEN` unless a cookie CSRF repository is configured).
 
 ```bash
-curl -b cookies.txt -c cookies.txt -X POST http://localhost:9000/api/admin/agents \
+# 1. Fetch the login page to get a session cookie and the CSRF token.
+curl -s -c cookies.txt http://localhost:9000/login -o login.html
+CSRF=$(grep -o 'name="_csrf"[^>]*value="[^"]*"' login.html | sed 's/.*value="//;s/"//')
+
+# 2. Log in as the demo admin.
+curl -s -b cookies.txt -c cookies.txt -X POST http://localhost:9000/login \
+  -d "username=admin&password=changeme-admin&_csrf=$CSRF"
+
+# 3. The CSRF token is rotated after login, so fetch a fresh one.
+CSRF=$(curl -s -b cookies.txt -c cookies.txt http://localhost:9000/login \
+  | grep -o 'name="_csrf"[^>]*value="[^"]*"' | sed 's/.*value="//;s/"//')
+
+# 4. Register the agent.
+curl -s -b cookies.txt -X POST http://localhost:9000/api/admin/agents \
   -H "Content-Type: application/json" \
-  -H "X-XSRF-TOKEN: $CSRF" \
+  -H "X-CSRF-TOKEN: $CSRF" \
   -d '{
     "name": "calendar-agent",
     "description": "Demo agent for calendar tools",
@@ -60,6 +81,12 @@ curl -b cookies.txt -c cookies.txt -X POST http://localhost:9000/api/admin/agent
 Allowed scopes: `tools.read`, `tools.invoke`. Unknown scopes return **400**.
 
 The response includes `clientId` and `clientSecret` **once**. The secret is never stored in recoverable form and is never returned by `GET /api/admin/agents`.
+
+List registered agents (admin session, no CSRF needed for `GET`):
+
+```bash
+curl -s -b cookies.txt http://localhost:9000/api/admin/agents
+```
 
 ## Request a token (agent)
 
@@ -100,23 +127,28 @@ Issuer / JWKS for a separate resource API: `http://localhost:9000` and `http://l
 
 ## Approvals
 
-Create (authenticated trusted caller, e.g. admin):
+Create (authenticated trusted caller, e.g. admin session or an agent bearer token). Requests authenticated with a `Bearer` token skip CSRF; session-authenticated requests need the `X-CSRF-TOKEN` header:
 
-```json
-POST /api/approvals
-{
-  "agentId": "<agent-uuid>",
-  "action": "calendar.event.delete",
-  "resourceId": "event-123",
-  "description": "Delete an existing calendar event"
-}
+```bash
+# With an agent token (no CSRF needed).
+curl -s -X POST http://localhost:9000/api/approvals \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agentId": "<agent-uuid>",
+    "action": "calendar.event.delete",
+    "resourceId": "event-123",
+    "description": "Delete an existing calendar event"
+  }'
 ```
 
-Decide (approver or admin). Only `PENDING` can be decided. Already decided → **409**.
+Decide (approver or admin). Only `PENDING` can be decided. Already decided → **409**. With a session, send `X-CSRF-TOKEN`:
 
-```json
-POST /api/approvals/{id}/decision
-{ "decision": "APPROVED" }
+```bash
+curl -s -b cookies.txt -X POST http://localhost:9000/api/approvals/{id}/decision \
+  -H "Content-Type: application/json" \
+  -H "X-CSRF-TOKEN: $CSRF" \
+  -d '{ "decision": "APPROVED" }'
 ```
 
 Read status before executing the action:
