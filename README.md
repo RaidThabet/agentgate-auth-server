@@ -8,6 +8,7 @@ This is a demo. It is not a production identity platform.
 
 - Java 25 (the version this project was generated with)
 - Maven Wrapper (`./mvnw`)
+- Docker + Docker Compose (optional, for the containerized run)
 
 Version note: the implementation plan targeted Spring Boot 3.5.x / Java 21 / Spring Authorization Server 1.5.x. This project was generated on **Spring Boot 4.2.0 / Java 25**, which brings **Spring Authorization Server 7.2.0** from the Boot BOM. The plan's scope is implemented against that newer SAS API; versions are managed by the Boot parent.
 
@@ -26,6 +27,31 @@ export AGENTGATE_ADMIN_PASSWORD='your-admin-password'
 export AGENTGATE_APPROVER_PASSWORD='your-approver-password'
 ./mvnw spring-boot:run
 ```
+
+## Run with Docker
+
+The repository ships a multi-stage `Dockerfile` (build on `eclipse-temurin:25-jdk`, run on `eclipse-temurin:25-jre`) and a `docker-compose.yml`.
+
+With Compose:
+
+```bash
+export AGENTGATE_ADMIN_PASSWORD='your-admin-password'
+export AGENTGATE_APPROVER_PASSWORD='your-approver-password'
+docker compose up --build -d
+docker compose logs -f
+```
+
+Or with plain Docker:
+
+```bash
+docker build -t agentgate-auth-server .
+docker run --rm -p 9000:9000 \
+  -e AGENTGATE_ADMIN_PASSWORD='your-admin-password' \
+  -e AGENTGATE_APPROVER_PASSWORD='your-approver-password' \
+  agentgate-auth-server
+```
+
+Both expose **port 9000**. Passwords fall back to the demo defaults if the variables are unset. The Compose service also reads them from a local `.env` file. State is still in memory, so `docker compose down` discards everything.
 
 ## Demo accounts
 

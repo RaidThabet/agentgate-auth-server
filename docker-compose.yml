@@ -1,0 +1,11 @@
+services:
+  auth-server:
+    build: .
+    image: agentgate-auth-server:latest
+    container_name: agentgate-auth-server
+    ports:
+      - "9000:9000"
+    environment:
+      AGENTGATE_ADMIN_PASSWORD: ${AGENTGATE_ADMIN_PASSWORD:-changeme-admin}
+      AGENTGATE_APPROVER_PASSWORD: ${AGENTGATE_APPROVER_PASSWORD:-changeme-approver}
+    restart: unless-stopped
