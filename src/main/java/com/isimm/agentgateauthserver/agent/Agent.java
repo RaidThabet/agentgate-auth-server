@@ -9,6 +9,7 @@ public record Agent(
         String description,
         String registeredClientId,
         String clientId,
-        Set<String> scopes
+        Set<String> scopes,
+        boolean revoked
 ) {
 }

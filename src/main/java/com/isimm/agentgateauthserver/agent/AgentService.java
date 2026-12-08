@@ -61,7 +61,8 @@ public class AgentService {
                 request.description(),
                 registeredClientId,
                 clientId,
-                Set.copyOf(scopes));
+                Set.copyOf(scopes),
+                false);
         agentRepository.save(agent);
 
         return new AgentCreatedResponse(agentId, clientId, rawSecret, request.name(), agent.scopes());
@@ -74,8 +75,43 @@ public class AgentService {
                         agent.clientId(),
                         agent.name(),
                         agent.description(),
-                        agent.scopes()))
+                        agent.scopes(),
+                        agent.revoked()))
                 .toList();
+    }
+
+    /**
+     * Revoke an agent's client credentials. The agent stays registered (its
+     * approvals remain readable) but can no longer authenticate, so new token
+     * requests fail with {@code invalid_client}. This is deliberately one-way:
+     * there is no rotation/re-issue of a new secret.
+     */
+    public void revoke(UUID id) {
+        Agent agent = requireById(id);
+
+        RegisteredClient existing = registeredClientRepository.findById(agent.registeredClientId());
+        if (existing != null) {
+            RegisteredClient.Builder clientBuilder = RegisteredClient.withId(agent.registeredClientId())
+                    .clientId(agent.clientId())
+                    .clientName(agent.name())
+                    .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+                    .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+                    .tokenSettings(TokenSettings.builder()
+                            .accessTokenTimeToLive(Duration.ofMinutes(15))
+                            .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)
+                            .build());
+            agent.scopes().forEach(clientBuilder::scope);
+            registeredClientRepository.save(clientBuilder.build());
+        }
+
+        agentRepository.save(new Agent(
+                agent.id(),
+                agent.name(),
+                agent.description(),
+                agent.registeredClientId(),
+                agent.clientId(),
+                agent.scopes(),
+                true));
     }
 
     public Agent requireById(UUID id) {
