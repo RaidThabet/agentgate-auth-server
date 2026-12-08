@@ -1,5 +1,7 @@
 package com.isimm.agentgateauthserver.approval;
 
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -35,6 +37,14 @@ public class ApprovalService {
 
     public ApprovalResponse get(UUID id) {
         return ApprovalResponse.from(require(id));
+    }
+
+    public List<ApprovalResponse> list(ApprovalStatus status) {
+        return store.values().stream()
+                .filter(approval -> status == null || approval.getStatus() == status)
+                .sorted(Comparator.comparing(ApprovalRequest::getCreatedAt).reversed())
+                .map(ApprovalResponse::from)
+                .toList();
     }
 
     public ApprovalResponse decide(UUID id, DecisionRequest request, String username) {

@@ -8,6 +8,7 @@ public record AgentView(
         String clientId,
         String name,
         String description,
-        Set<String> scopes
+        Set<String> scopes,
+        boolean revoked
 ) {
 }
