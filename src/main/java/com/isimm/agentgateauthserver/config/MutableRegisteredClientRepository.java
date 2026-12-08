@@ -32,4 +32,15 @@ public final class MutableRegisteredClientRepository implements RegisteredClient
     public RegisteredClient findByClientId(String clientId) {
         return clientId == null ? null : byClientId.get(clientId);
     }
+
+    /** Remove a client so it can no longer authenticate. */
+    public void deleteByClientId(String clientId) {
+        if (clientId == null) {
+            return;
+        }
+        RegisteredClient removed = byClientId.remove(clientId);
+        if (removed != null) {
+            byId.remove(removed.getId());
+        }
+    }
 }

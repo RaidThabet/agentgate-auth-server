@@ -9,6 +9,7 @@ import com.isimm.agentgateauthserver.approval.ApprovalStatus;
 public record ApprovalResponse(
         UUID id,
         UUID agentId,
+        String agentName,
         String action,
         String resourceId,
         String description,
@@ -17,10 +18,11 @@ public record ApprovalResponse(
         String decidedBy,
         Instant decidedAt
 ) {
-    public static ApprovalResponse from(ApprovalRequest request) {
+    public static ApprovalResponse from(ApprovalRequest request, String agentName) {
         return new ApprovalResponse(
                 request.getId(),
                 request.getAgentId(),
+                agentName,
                 request.getAction(),
                 request.getResourceId(),
                 request.getDescription(),

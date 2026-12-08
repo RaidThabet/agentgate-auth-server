@@ -309,6 +309,105 @@ class AgentGateAuthServerTests {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void approvalResponseIncludesAgentName() throws Exception {
+        AgentCreatedResponse agent = registerAgent("named-approval-agent", List.of("tools.read"));
+        JsonNode created = createApproval(agent.id());
+
+        mockMvc.perform(get("/api/approvals/{id}", created.get("id").asText())
+                        .with(user("approver").roles("APPROVER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.agentName").value("named-approval-agent"));
+    }
+
+    @Test
+    void approverCanListApprovalsFilteredByStatus() throws Exception {
+        AgentCreatedResponse agent = registerAgent("list-approval-agent", List.of("tools.read"));
+        JsonNode created = createApproval(agent.id());
+        String approvalId = created.get("id").asText();
+
+        mockMvc.perform(post("/api/approvals/{id}/decision", approvalId)
+                        .with(user("approver").roles("APPROVER"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"decision":"APPROVED"}
+                                """))
+                .andExpect(status().isOk());
+
+        MvcResult result = mockMvc.perform(get("/api/approvals")
+                        .param("status", "APPROVED")
+                        .with(user("approver").roles("APPROVER")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode approvals = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(approvals.isArray()).isTrue();
+        boolean found = false;
+        for (JsonNode node : approvals) {
+            assertThat(node.get("status").asText()).isEqualTo("APPROVED");
+            if (node.get("id").asText().equals(approvalId)) {
+                found = true;
+            }
+        }
+        assertThat(found).isTrue();
+    }
+
+    @Test
+    void anonymousCannotListApprovals() throws Exception {
+        mockMvc.perform(get("/api/approvals")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void unknownApprovalStatusFilterIsRejected() throws Exception {
+        mockMvc.perform(get("/api/approvals")
+                        .param("status", "NOT_A_STATUS")
+                        .with(user("approver").roles("APPROVER")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminCanRevokeAgentAndRevokedAgentCannotRequestTokens() throws Exception {
+        AgentCreatedResponse agent = registerAgent("revoked-agent", List.of("tools.read"));
+
+        mockMvc.perform(post("/api/admin/agents/{id}/revoke", agent.id())
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        MvcResult listResult = mockMvc.perform(get("/api/admin/agents").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode agents = objectMapper.readTree(listResult.getResponse().getContentAsString());
+        JsonNode revoked = null;
+        for (JsonNode node : agents) {
+            if (node.get("id").asText().equals(agent.id().toString())) {
+                revoked = node;
+                break;
+            }
+        }
+        assertThat(revoked).isNotNull();
+        assertThat(revoked.get("revoked").asBoolean()).isTrue();
+
+        mockMvc.perform(post("/oauth2/token")
+                        .with(httpBasic(agent.clientId(), agent.clientSecret()))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("grant_type", "client_credentials")
+                        .param("scope", "tools.read"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void nonAdminCannotRevokeAgent() throws Exception {
+        AgentCreatedResponse agent = registerAgent("guarded-agent", List.of("tools.read"));
+
+        mockMvc.perform(post("/api/admin/agents/{id}/revoke", agent.id())
+                        .with(user("approver").roles("APPROVER"))
+                        .with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
     private JsonNode createApproval(UUID agentId) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/approvals")
                         .with(user("admin").roles("ADMIN"))

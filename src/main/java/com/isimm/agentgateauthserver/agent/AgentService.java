@@ -10,7 +10,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.stereotype.Service;
@@ -18,17 +17,18 @@ import org.springframework.stereotype.Service;
 import com.isimm.agentgateauthserver.agent.dto.AgentCreatedResponse;
 import com.isimm.agentgateauthserver.agent.dto.AgentView;
 import com.isimm.agentgateauthserver.agent.dto.CreateAgentRequest;
+import com.isimm.agentgateauthserver.config.MutableRegisteredClientRepository;
 
 @Service
 public class AgentService {
 
     private final AgentRepository agentRepository;
-    private final RegisteredClientRepository registeredClientRepository;
+    private final MutableRegisteredClientRepository registeredClientRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AgentService(
             AgentRepository agentRepository,
-            RegisteredClientRepository registeredClientRepository,
+            MutableRegisteredClientRepository registeredClientRepository,
             PasswordEncoder passwordEncoder) {
         this.agentRepository = agentRepository;
         this.registeredClientRepository = registeredClientRepository;
@@ -81,29 +81,14 @@ public class AgentService {
     }
 
     /**
-     * Revoke an agent's client credentials. The agent stays registered (its
-     * approvals remain readable) but can no longer authenticate, so new token
-     * requests fail with {@code invalid_client}. This is deliberately one-way:
-     * there is no rotation/re-issue of a new secret.
+     * Revoke an agent's client credentials by removing its registered client.
+     * The agent stays listed (with {@code revoked=true}) so its approvals remain
+     * readable, but it can no longer authenticate. Tokens issued before
+     * revocation stay valid until they expire (15 minutes).
      */
     public void revoke(UUID id) {
         Agent agent = requireById(id);
-
-        RegisteredClient existing = registeredClientRepository.findById(agent.registeredClientId());
-        if (existing != null) {
-            RegisteredClient.Builder clientBuilder = RegisteredClient.withId(agent.registeredClientId())
-                    .clientId(agent.clientId())
-                    .clientName(agent.name())
-                    .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
-                    .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                    .tokenSettings(TokenSettings.builder()
-                            .accessTokenTimeToLive(Duration.ofMinutes(15))
-                            .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)
-                            .build());
-            agent.scopes().forEach(clientBuilder::scope);
-            registeredClientRepository.save(clientBuilder.build());
-        }
-
+        registeredClientRepository.deleteByClientId(agent.clientId());
         agentRepository.save(new Agent(
                 agent.id(),
                 agent.name(),

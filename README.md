@@ -66,14 +66,15 @@ These are in-memory users. They reset when the process restarts. Do not reuse th
 
 Humans log in with Spring Security form login at `/login` using the accounts above. OIDC discovery is enabled at `http://localhost:9000/.well-known/openid-configuration`.
 
-No OIDC client is pre-registered: the plan makes a test Authorization Code + PKCE client conditional on an existing dashboard, and this repository has none. Human login and approval are demonstrated with the session flow below.
+No OIDC client is pre-registered: the plan makes a test Authorization Code + PKCE client conditional on an existing dashboard. Human login and approvals are exercised through the bundled **AgentGate dashboard** (`../frontend_ai_approval`), which signs in with the same form login and calls the approval API.
 
 ## Limitations (intentional)
 
 - Registered agents, users, authorizations, approvals, and the RSA signing key live **in memory**.
 - Everything is wiped on restart. Tokens from a previous run will not validate.
 - No database, Redis, Kafka, Keycloak, multi-tenancy, or dynamic client registration protocol.
-- Human login is Spring Security form login. There is no dashboard in this service.
+- Human login is Spring Security form login. The UI lives in the separate frontend project.
+- Revoking an agent blocks new token requests immediately. Access tokens issued before revocation remain valid until they expire (15 minutes); there is no denylist.
 - Approval records bind an agent, action, and resource id. A production system should also bind canonical action parameters and prevent replay.
 
 ## Register an agent (admin)
@@ -112,6 +113,13 @@ List registered agents (admin session, no CSRF needed for `GET`):
 
 ```bash
 curl -s -b cookies.txt http://localhost:9000/api/admin/agents
+```
+
+Revoke an agent (admin session + CSRF). The client is removed, so new token requests fail with `invalid_client`; the agent stays listed with `"revoked": true` so its approvals remain readable:
+
+```bash
+curl -s -b cookies.txt -X POST http://localhost:9000/api/admin/agents/{id}/revoke \
+  -H "X-CSRF-TOKEN: $CSRF"
 ```
 
 ## Request a token (agent)
@@ -182,6 +190,15 @@ Read status before executing the action:
 ```http
 GET /api/approvals/{id}
 ```
+
+List approvals (any authenticated session), optionally filtered by status. Newest first; each item includes the agent's `agentName` for display:
+
+```http
+GET /api/approvals
+GET /api/approvals?status=PENDING
+```
+
+`status` accepts `PENDING`, `APPROVED`, or `REJECTED`; anything else returns **400**.
 
 ## Tests
 

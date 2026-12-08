@@ -32,18 +32,18 @@ public class ApprovalService {
                 request.resourceId(),
                 request.description());
         store.put(approval.getId(), approval);
-        return ApprovalResponse.from(approval);
+        return response(approval);
     }
 
     public ApprovalResponse get(UUID id) {
-        return ApprovalResponse.from(require(id));
+        return response(require(id));
     }
 
     public List<ApprovalResponse> list(ApprovalStatus status) {
         return store.values().stream()
                 .filter(approval -> status == null || approval.getStatus() == status)
                 .sorted(Comparator.comparing(ApprovalRequest::getCreatedAt).reversed())
-                .map(ApprovalResponse::from)
+                .map(this::response)
                 .toList();
     }
 
@@ -59,7 +59,12 @@ public class ApprovalService {
             }
             approval.decide(decision, username);
         }
-        return ApprovalResponse.from(approval);
+        return response(approval);
+    }
+
+    private ApprovalResponse response(ApprovalRequest approval) {
+        String agentName = agentService.requireById(approval.getAgentId()).name();
+        return ApprovalResponse.from(approval, agentName);
     }
 
     private ApprovalRequest require(UUID id) {
